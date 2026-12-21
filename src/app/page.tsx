@@ -799,7 +799,11 @@ export default function Home() {
   }
 
   const categoryTypes = new Set(legendCategories.map((category) => category.type));
-  const extraCategories = [...new Set([...reportTypes, ...incidents.map((incident) => incident.type)])]
+  const extraCategories = [...new Set([
+    ...reportTypes,
+    ...publicReports.map((incident) => incident.type),
+    ...incidents.map((incident) => incident.type),
+  ])]
     .filter((type) => type !== "Accident" && !categoryTypes.has(type))
     .sort((a, b) => a.localeCompare(b, "fr"))
     .map((type) => ({ type, label: type }));

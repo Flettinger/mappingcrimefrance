@@ -638,7 +638,7 @@ const publicReports: Incident[] = [
 ];
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
-const TURNSTILE_SITE_KEY = "0x4AAAAAADOpg7umNlyQBlo-";
+const TURNSTILE_SITE_KEY = "0x4AAAAAAG7A_ZGe1BinrEAS";
 
 export default function Home() {
   const router = useRouter();

@@ -1,17 +1,20 @@
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import re
 from functools import lru_cache
 import smtplib
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from datetime import date, datetime
 from email.mime.text import MIMEText
+from html import escape
 from pathlib import Path
 from typing import Optional
 
@@ -31,10 +34,14 @@ ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "")
 ADMIN_SESSION_SECONDS = 4 * 60 * 60
 TURNSTILE_SECRET_KEY = os.getenv("TURNSTILE_SECRET_KEY")
 
+EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "smtp").strip().lower()
 EMAIL_HOST = os.getenv("EMAIL_HOST", "ssl0.ovh.net")
 EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
 EMAIL_USER = os.getenv("EMAIL_USER")
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD")
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "").strip()
+logger = logging.getLogger("uvicorn.error")
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
@@ -140,20 +147,62 @@ class SubscriberCreate(BaseModel):
     longitude: float
 
 
+class EmailDeliveryError(RuntimeError):
+    pass
+
+
+def send_brevo_email(to_email: str, subject: str, body: str):
+    if not BREVO_API_KEY or not BREVO_SENDER_EMAIL:
+        raise EmailDeliveryError("BREVO_API_KEY ou BREVO_SENDER_EMAIL manquant")
+
+    html_body = escape(body.strip()).replace("\n", "<br>")
+    payload = {
+        "sender": {"email": BREVO_SENDER_EMAIL, "name": "Mapping Crime France"},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "textContent": body,
+        "htmlContent": f"<html><body>{html_body}</body></html>",
+    }
+    request = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    request.add_unredirected_header("api-key", BREVO_API_KEY)
+
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            if response.status != 201:
+                raise EmailDeliveryError(f"Brevo HTTP {response.status}")
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise EmailDeliveryError(f"Brevo HTTP {error.code}") from None
+    except OSError as error:
+        raise EmailDeliveryError(f"Brevo : {type(error).__name__}") from None
+
+
 def send_email(to_email: str, subject: str, body: str):
-    if not EMAIL_USER or not EMAIL_PASSWORD:
-        print("Email non envoyé : EMAIL_USER ou EMAIL_PASSWORD manquant")
+    if EMAIL_PROVIDER == "brevo":
+        send_brevo_email(to_email, subject, body)
         return
+    if EMAIL_PROVIDER != "smtp":
+        raise EmailDeliveryError("EMAIL_PROVIDER inconnu")
+    if not EMAIL_USER or not EMAIL_PASSWORD:
+        raise EmailDeliveryError("EMAIL_USER ou EMAIL_PASSWORD manquant")
 
     message = MIMEText(body, "plain", "utf-8")
     message["Subject"] = subject
     message["From"] = EMAIL_USER
     message["To"] = to_email
 
-    with smtplib.SMTP(EMAIL_HOST, EMAIL_PORT, timeout=15) as server:
-        server.starttls()
-        server.login(EMAIL_USER, EMAIL_PASSWORD)
-        server.sendmail(EMAIL_USER, [to_email], message.as_string())
+    try:
+        with smtplib.SMTP(EMAIL_HOST, EMAIL_PORT, timeout=15) as server:
+            server.starttls()
+            server.login(EMAIL_USER, EMAIL_PASSWORD)
+            server.sendmail(EMAIL_USER, [to_email], message.as_string())
+    except (OSError, ValueError) as error:
+        raise EmailDeliveryError(f"SMTP : {type(error).__name__}") from None
 
 
 def verify_turnstile(token: str) -> bool:
@@ -274,9 +323,10 @@ def notify_subscribers(incident):
                     subscriber.id,
                     subscriber.radius_km,
                 )
-                print(f"Email d'alerte envoyé à {subscriber.email}")
+            except EmailDeliveryError as error:
+                logger.warning("Échec du mail d’alerte : %s", error)
             except Exception as error:
-                print(f"Erreur email alerte {subscriber.email} :", error)
+                logger.warning("Échec du mail d’alerte : %s", type(error).__name__)
 
     db.close()
 
@@ -677,12 +727,14 @@ def admin_confirm_subscriber(subscriber_id: int, x_admin_session: Optional[str] 
         if subscriber.status == "confirmed":
             return {"message": "Abonné déjà confirmé"}
 
-        if not EMAIL_USER or not EMAIL_PASSWORD:
-            raise HTTPException(status_code=503, detail="Envoi du mail indisponible. L’inscription reste en attente.")
         try:
             send_subscription_approved_email(subscriber)
-        except Exception:
-            raise HTTPException(status_code=503, detail="Le mail de validation n’a pas pu être envoyé. Réessayez.")
+        except EmailDeliveryError as error:
+            logger.warning("Échec du mail de validation : %s", error)
+            raise HTTPException(
+                status_code=503,
+                detail="Le mail de validation n’a pas pu être envoyé. L’inscription reste en attente.",
+            ) from None
 
         subscriber.status = "confirmed"
         db.commit()

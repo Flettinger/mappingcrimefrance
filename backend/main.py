@@ -19,13 +19,15 @@ from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Header, HTTPException, Query, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, HttpUrl, Field
 from sqlalchemy import Column, Date, Float, Integer, String, Text, TIMESTAMP, Time, create_engine, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.sql import func
+
+from push_alerts import cancel_alert, drain_notifications, enqueue_alert, register_push_routes
 
 load_dotenv()
 
@@ -122,6 +124,7 @@ app.add_middleware(
 )
 
 app.mount("/uploads", StaticFiles(directory=UPLOAD_DIR), name="uploads")
+register_push_routes(app, engine, SessionLocal)
 
 
 class IncidentCreate(BaseModel):
@@ -645,24 +648,24 @@ def get_all_admin_incidents(x_admin_session: Optional[str] = Header(None)):
 
 
 @app.put("/admin/incidents/{incident_id}/approve")
-def approve_incident(incident_id: int, x_admin_session: Optional[str] = Header(None)):
+def approve_incident(incident_id: int, tasks: BackgroundTasks, x_admin_session: Optional[str] = Header(None)):
     require_admin(x_admin_session)
 
-    db = SessionLocal()
-    incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).first()
+    with SessionLocal() as db:
+        incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).with_for_update().first()
+        if not incident:
+            return {"error": "Incident introuvable"}
+        if incident.status == "approved":
+            return {"message": "Incident déjà validé"}
 
-    if not incident:
-        db.close()
-        return {"error": "Incident introuvable"}
+        incident.status = "approved"
+        enqueue_alert(db, incident.id, incident.latitude, incident.longitude)
+        db.commit()
+        db.refresh(incident)
+        notify_subscribers(incident)
 
-    incident.status = "approved"
-    db.commit()
-    db.refresh(incident)
-
-    notify_subscribers(incident)
-
-    db.close()
-    return {"message": "Incident validé et alertes envoyées"}
+    tasks.add_task(drain_notifications, SessionLocal)
+    return {"message": "Incident validé et alertes prises en charge"}
 
 
 @app.put("/admin/incidents/{incident_id}/reject")
@@ -670,13 +673,14 @@ def reject_incident(incident_id: int, x_admin_session: Optional[str] = Header(No
     require_admin(x_admin_session)
 
     db = SessionLocal()
-    incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).first()
+    incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).with_for_update().first()
 
     if not incident:
         db.close()
         return {"error": "Incident introuvable"}
 
     incident.status = "rejected"
+    cancel_alert(db, incident_id)
     db.commit()
     db.close()
 
@@ -688,12 +692,13 @@ def delete_incident(incident_id: int, x_admin_session: Optional[str] = Header(No
     require_admin(x_admin_session)
 
     db = SessionLocal()
-    incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).first()
+    incident = db.query(IncidentDB).filter(IncidentDB.id == incident_id).with_for_update().first()
 
     if not incident:
         db.close()
         return {"error": "Incident introuvable"}
 
+    cancel_alert(db, incident_id)
     db.delete(incident)
     db.commit()
     db.close()

@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
+import type { Marker as LeafletMarker } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { getIcons, recentIconKey, type IncidentIcons } from "../lib/icons";
 
@@ -882,13 +884,28 @@ export default function Home() {
   const [showLegend, setShowLegend] = useState(false);
   const [icons, setIcons] = useState<IncidentIcons | null>(null);
   const [map, setMap] = useState<any>(null);
+  const [linkedId, setLinkedId] = useState<number | null>(null);
+  const [linkedMarker, setLinkedMarker] = useState<LeafletMarker | null>(null);
+  const openedIncident = useRef<number | null>(null);
+  const linkedIncident = filteredIncidents.find((incident) => incident.id === linkedId);
   const [selectedPosition, setSelectedPosition] =
     useState<[number, number] | null>(null);
 
   useEffect(() => {
     loadIncidents();
     getIcons().then(setIcons);
+    const raw = new URLSearchParams(window.location.search).get("incident");
+    if (raw && /^-?\d+$/.test(raw) && Number.isSafeInteger(Number(raw))) {
+      queueMicrotask(() => setLinkedId(Number(raw)));
+    }
   }, []);
+
+  useEffect(() => {
+    if (!map || !icons || !linkedIncident || !linkedMarker || openedIncident.current === linkedIncident.id) return;
+    openedIncident.current = linkedIncident.id;
+    map.setView([linkedIncident.latitude, linkedIncident.longitude], 14);
+    linkedMarker.openPopup();
+  }, [icons, linkedIncident, linkedMarker, map]);
 
   useEffect(() => {
     if (map && selectedPosition) {
@@ -1261,6 +1278,9 @@ export default function Home() {
             <p className="text-white text-base md:text-lg">
               Cartographie des crimes et délits en France
             </p>
+            <Link href="/application" className="mt-2 inline-flex rounded-lg border border-blue-500/60 px-3 py-1.5 text-sm font-medium text-blue-200 hover:bg-blue-950">
+              Application mobile et notifications
+            </Link>
 
             <div className="flex flex-col sm:flex-row gap-3 mt-3 md:hidden">
               <button
@@ -1482,6 +1502,7 @@ export default function Home() {
               filteredIncidents.filter((incident) => !mapCategory || incident.type === mapCategory).map((incident) => (
                 <Marker
                   key={incident.id}
+                  ref={incident.id === linkedId ? setLinkedMarker : undefined}
                   position={[incident.latitude, incident.longitude]}
                   {...markerAppearance(incident, icons)}
                 >

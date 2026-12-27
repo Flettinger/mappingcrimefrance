@@ -5,3 +5,4 @@ psycopg2-binary
 psycopg[binary]>=3.3
 python-multipart
 python-dotenv
+pywebpush==2.5.0

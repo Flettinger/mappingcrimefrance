@@ -1,5 +1,6 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { PwaProvider } from "./pwa-provider";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -17,6 +18,9 @@ export const metadata: Metadata = {
   title: "Mapping Crime France | Carte des crimes et délits en France",
   description: "Explorez la carte citoyenne des crimes, délits et alertes communales en France. Recherchez par ville, date ou catégorie et consultez les sources des faits publiés.",
   alternates: { canonical: "/" },
+  applicationName: "Mapping Crime France",
+  appleWebApp: { capable: true, title: "Mapping Crime France", statusBarStyle: "default" },
+  icons: { apple: [{ url: "/app-icons/apple-touch-icon.png", sizes: "180x180" }] },
   openGraph: {
     type: "website",
     locale: "fr_FR",
@@ -26,6 +30,8 @@ export const metadata: Metadata = {
     description: "Carte citoyenne des faits publiés et des alertes communales en France.",
   },
 };
+
+export const viewport: Viewport = { themeColor: "#090e1b" };
 
 export default function RootLayout({
   children,
@@ -45,7 +51,7 @@ export default function RootLayout({
             name: "Mapping Crime France",
             url: "https://www.mappingcrimefrance.fr/",
           }) }}
-        />{children}</body>
+        /><PwaProvider>{children}</PwaProvider></body>
     </html>
   );
 }

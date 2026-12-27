@@ -1,0 +1,27 @@
+name: Alertes à 10 km
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/app/page.tsx
+      - .github/workflows/notifications.yml
+  schedule:
+    - cron: "13,43 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mappingcrimefrance-notifications
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Synchroniser les alertes publiées
+        run: |
+          curl --silent --show-error --fail-with-body --retry 4 --retry-all-errors --retry-delay 20 \
+            --max-time 100 --request POST https://mappingcrimefrance.onrender.com/push/sync

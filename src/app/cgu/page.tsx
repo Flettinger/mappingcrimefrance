@@ -66,7 +66,17 @@ export default function CGUPage() {
           prévu dans les emails d’alerte.
         </Section>
 
-        <Section title="9. Suppression d’un contenu">
+        <Section id="notifications" title="Notifications de l’application">
+          Lorsque vous activez les notifications, le serveur enregistre les coordonnées
+          de la zone choisie et l’abonnement technique du navigateur. Les coordonnées
+          servent à sélectionner les alertes dans un rayon de 10 km. Le libellé de la zone
+          est conservé sur votre appareil. La recherche d’une zone envoie votre saisie
+          au service de géocodage de l’IGN. Vous pouvez retirer l’abonnement et la zone
+          enregistrée en choisissant « Désactiver les notifications sur cet appareil »
+          sur la page Application mobile.
+        </Section>
+
+        <Section title="9. Suppression d'un contenu">
           MappingCrimeFrance peut supprimer tout contenu litigieux à première
           demande ou en cas de suspicion d’illégalité, d’abus, de diffamation ou
           d’atteinte aux droits d’un tiers.
@@ -92,14 +102,16 @@ export default function CGUPage() {
 }
 
 function Section({
+  id,
   title,
   children,
 }: {
+  id?: string;
   title: string;
   children: React.ReactNode;
 }) {
   return (
-    <section className="mb-7">
+    <section id={id} className="mb-7">
       <h2 className="text-2xl font-bold text-white mb-3">{title}</h2>
       <p className="text-gray-300 leading-relaxed">{children}</p>
     </section>
